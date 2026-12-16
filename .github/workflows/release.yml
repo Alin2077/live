@@ -86,6 +86,17 @@ jobs:
             - Android：`app-debug.apk`（需手动下载安装）
           includeUpdaterArtifacts: true
 
+      # 双 target 时 tauri-action 的默认 platform key 可能指向 MSI；
+      # passive 静默安装只对 NSIS 有效，这里把默认项改指 NSIS 并覆盖上传。
+      - name: 修正更新清单默认安装包
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sSL -o latest.json https://github.com/Alin2077/live/releases/latest/download/latest.json
+          node scripts/updater-json.mjs ${{ steps.ver.outputs.version }} ${{ steps.ver.outputs.tag }}
+          gh release upload ${{ steps.ver.outputs.tag }} latest.json --clobber
+
   # Android：构建 APK 并上传到同一个 Release
   android:
     needs: windows
@@ -122,12 +133,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-
+      # ubuntu-latest 已预装 Android SDK 与 cmdline-tools，不依赖 setup-android
+      # （v3 会去装已废弃的 `tools` 包，在新版 cmdline-tools 上必失败）。
       - name: 安装 Android SDK 组件
+        shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
