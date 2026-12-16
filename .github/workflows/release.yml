@@ -1,0 +1,147 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（不含 v，留空则用 package.json 版本）'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  # Windows：构建签名安装包 + 生成 latest.json 更新清单并创建 Release
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 解析版本号
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            v="${{ inputs.version }}"
+          else
+            ref="${{ github.ref_name }}"
+            if [[ "$ref" == v* ]]; then v="${ref#v}"; else v=$(node -p "require('./package.json').version"); fi
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          echo "版本：$v"
+
+      - name: 同步版本号到各平台配置
+        run: node scripts/bump-version.mjs ${{ steps.ver.outputs.version }}
+
+      - name: 生成更新说明
+        id: notes
+        shell: bash
+        run: |
+          git fetch --tags --force
+          prev=$(git tag --sort=-creatordate | grep -v "^${{ steps.ver.outputs.tag }}$" | head -1)
+          if [ -n "$prev" ]; then
+            body=$(git log --pretty=format:'- %s' "$prev"..HEAD | head -40)
+          else
+            body=$(git log --pretty=format:'- %s' -10)
+          fi
+          { echo 'body<<EOF'; echo "$body"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 构建 + 签名 + 发布
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          projectPath: .
+          tauriScript: pnpm tauri
+          tagName: ${{ steps.ver.outputs.tag }}
+          releaseName: 'Live ${{ steps.ver.outputs.tag }}'
+          releaseBody: |
+            ## Live ${{ steps.ver.outputs.tag }}
+
+            ${{ steps.notes.outputs.body }}
+
+            ### 下载
+            - Windows：`Live_${{ steps.ver.outputs.version }}_x64-setup.exe`（支持应用内自动更新 / 手动检查更新）
+            - Windows MSI：`Live_${{ steps.ver.outputs.version }}_x64_en-US.msi`
+            - Android：`app-debug.apk`（需手动下载安装）
+          includeUpdaterArtifacts: true
+
+  # Android：构建 APK 并上传到同一个 Release
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 解析版本号
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            v="${{ inputs.version }}"
+          else
+            ref="${{ github.ref_name }}"
+            if [[ "$ref" == v* ]]; then v="${ref#v}"; else v=$(node -p "require('./package.json').version"); fi
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      - name: 同步版本号到各平台配置
+        run: node scripts/bump-version.mjs ${{ steps.ver.outputs.version }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+
+      - name: 安装 Android SDK 组件
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec cap sync android
+      - name: 构建 APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 上传 APK 到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

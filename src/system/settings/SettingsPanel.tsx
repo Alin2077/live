@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Settings2, Bell, MessageSquareWarning, Bug, ScrollText, Info, X, RotateCcw, Download,
   Database, Upload, Trash2, Keyboard, Undo2, AlertTriangle, Sparkles, Play, AlarmClock, Tags,
-  SlidersHorizontal, Palette,
+  SlidersHorizontal, Palette, RefreshCw,
 } from 'lucide-react'
 import { useSettings, type Settings } from './store'
 import { useNotifyStore, notify } from '../notify'
@@ -28,13 +28,18 @@ import { lastBackupAt } from '../backup'
 import { itemsWithTag, type LinkedItem } from '../links'
 import { useTheme, type ThemeMode } from '@/core/theme'
 import { isTauri, saveTextFile } from '@/core/platform'
+import {
+  checkForUpdate, currentVersion, installUpdate, openReleasePage,
+  RELEASES_URL, type UpdateAvailability,
+} from '@/core/updater'
+import type { AutoUpdateMode } from '../prefs/store'
 import { BrandMark } from '@/core/shell/Brand'
 import { usePresence, useMotion, effectiveStyle, MOTION_STYLES } from '../motion'
 import { useScheduleStore, REPEAT_LABEL, type RepeatRule } from '../scheduler'
 import { useTags, TAG_COLORS } from '../tags'
 import type { NotifyType } from '../notify/types'
 
-type Section = 'general' | 'prefs' | 'notify' | 'confirm' | 'error' | 'log' | 'motion' | 'schedule' | 'tags' | 'data' | 'trash' | 'shortcuts' | 'about'
+type Section = 'general' | 'prefs' | 'notify' | 'confirm' | 'error' | 'log' | 'motion' | 'schedule' | 'tags' | 'data' | 'trash' | 'shortcuts' | 'update' | 'about'
 
 const SECTIONS: { id: Section; label: string; icon: typeof Bell }[] = [
   { id: 'general', label: '通用', icon: Settings2 },
@@ -49,6 +54,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Bell }[] = [
   { id: 'data', label: '数据备份', icon: Database },
   { id: 'trash', label: '回收站', icon: Trash2 },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
+  { id: 'update', label: '更新', icon: RefreshCw },
   { id: 'about', label: '关于', icon: Info },
 ]
 
@@ -1169,6 +1175,108 @@ function ShortcutsSection() {
   )
 }
 
+function UpdateSection() {
+  const prefs = usePrefs()
+  const [version, setVersion] = useState('…')
+  const [checking, setChecking] = useState(false)
+  const [result, setResult] = useState<UpdateAvailability | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [percent, setPercent] = useState(0)
+
+  useEffect(() => { void currentVersion().then(setVersion) }, [])
+
+  const doCheck = async () => {
+    setChecking(true)
+    setResult(null)
+    setPercent(0)
+    try { setResult(await checkForUpdate()) } finally { setChecking(false) }
+  }
+
+  const doInstall = async () => {
+    setInstalling(true)
+    setPercent(0)
+    try {
+      await installUpdate(({ downloaded, total }) => {
+        setPercent(total ? Math.min(100, Math.round((downloaded / total) * 100)) : 0)
+      })
+      notify.success('更新已安装', '安装程序启动后应用会自动重启')
+    } catch (e) {
+      notify.error('更新失败', e instanceof Error ? e.message : String(e))
+    } finally { setInstalling(false) }
+  }
+
+  const tagUrl = result?.available
+    ? `${RELEASES_URL}/tag/${encodeURIComponent(result.version)}`
+    : RELEASES_URL
+
+  return (
+    <div className="settings-section">
+      <h3>应用更新</h3>
+      <Row title="当前版本" desc="桌面版取安装包版本，网页 / 安卓取构建版本">
+        <strong className="update-version">v{version}</strong>
+      </Row>
+      <Row title="启动时自动检查" desc="只访问 GitHub Releases，不上传任何本地数据">
+        <select
+          className="setting-select"
+          value={prefs.autoUpdate}
+          onChange={(e) => prefs.update({ autoUpdate: e.target.value as AutoUpdateMode })}
+        >
+          <option value="off">关闭</option>
+          <option value="notify">检查并提示（推荐）</option>
+          <option value="auto">自动下载并安装</option>
+        </select>
+      </Row>
+      <div className="setting-inline" style={{ marginTop: 14 }}>
+        <button className="primary-action" onClick={() => void doCheck()} disabled={checking || installing}>
+          <RefreshCw size={14} /> {checking ? '检查中…' : '检查更新'}
+        </button>
+        <button className="btn-ghost" onClick={() => openReleasePage()}>发布页</button>
+      </div>
+
+      {result?.error && (
+        <div className="setting-error" style={{ marginTop: 12 }}>
+          <AlertTriangle size={14} /> 检查失败：{result.error}
+        </div>
+      )}
+      {result && !result.error && !result.available && (
+        <div className="update-ok">当前已是最新版本</div>
+      )}
+      {result?.available && (
+        <>
+          <div className="settings-subhead">发现新版本 {result.version}</div>
+          {result.date && <p className="demo-hint">发布于 {new Date(result.date).toLocaleString('zh-CN')}</p>}
+          {result.notes && <pre className="update-notes">{result.notes.slice(0, 1200)}</pre>}
+          {installing && (
+            <div className="update-progress">
+              <div className="update-progress-track">
+                <div className="update-progress-bar" style={{ width: `${percent}%` }} />
+              </div>
+              <span>{percent}%</span>
+            </div>
+          )}
+          <div className="setting-inline" style={{ marginTop: 10 }}>
+            {result.mode === 'tauri' ? (
+              <button className="primary-action" onClick={() => void doInstall()} disabled={installing}>
+                {installing ? '正在更新…' : '立即更新并重启'}
+              </button>
+            ) : (
+              <button className="primary-action" onClick={() => openReleasePage(tagUrl)}>前往下载新版本</button>
+            )}
+          </div>
+          {result.mode === 'external' && (
+            <p className="demo-hint" style={{ marginTop: 8 }}>
+              网页版刷新即可用新版；安卓需下载 APK 后手动安装。
+            </p>
+          )}
+        </>
+      )}
+      <div className="about-note" style={{ marginTop: 16 }}>
+        桌面版更新包由 Tauri 签名校验，清单来自 {RELEASES_URL}/latest/download/latest.json。
+      </div>
+    </div>
+  )
+}
+
 function AboutSection() {
   return (
     <div className="settings-section">
@@ -1213,6 +1321,7 @@ const SECTION_COMPONENTS: Record<Section, () => React.JSX.Element> = {
   data: DataSection,
   trash: TrashSection,
   shortcuts: ShortcutsSection,
+  update: UpdateSection,
   about: AboutSection,
 }
 

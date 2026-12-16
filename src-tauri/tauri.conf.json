@@ -30,6 +30,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi"],
     "publisher": "Live",
     "shortDescription": "本地优先的生活规划",
@@ -41,5 +42,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://github.com/Alin2077/live/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBMDk0RUU2Q0U4QTMyMUYKUldRZk1vck81azRKaW0wcHZUaWpIYzdFYWtobGtZUXg0NzM2NTZ2ZjRabDl3VFI5bFhwenJkbHcK",
+      "windows": { "installMode": "passive" }
+    }
   }
 }

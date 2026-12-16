@@ -14,6 +14,9 @@ export interface CategoryDef {
 
 export type CategoryType = 'expense' | 'income'
 
+/** 启动时的自动更新策略 */
+export type AutoUpdateMode = 'off' | 'notify' | 'auto'
+
 export interface CustomCategories {
   expense: CategoryDef[]
   income: CategoryDef[]
@@ -30,6 +33,8 @@ export interface Prefs {
   backupReminderDays: number
   /** 用户自定义记账分类，追加在内置分类之后 */
   customCategories: CustomCategories
+  /** 启动时检查更新：关闭 / 提示后由用户确认 / 自动下载安装 */
+  autoUpdate: AutoUpdateMode
 }
 
 export const defaultPrefs: Prefs = {
@@ -38,6 +43,7 @@ export const defaultPrefs: Prefs = {
   defaultRemindMinutes: 0,
   backupReminderDays: 0,
   customCategories: { expense: [], income: [] },
+  autoUpdate: 'notify',
 }
 
 export const CURRENCY_OPTIONS = [
@@ -90,6 +96,7 @@ function persist(state: PrefsState): Prefs {
     defaultRemindMinutes: state.defaultRemindMinutes,
     backupReminderDays: state.backupReminderDays,
     customCategories: state.customCategories,
+    autoUpdate: state.autoUpdate,
   }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))

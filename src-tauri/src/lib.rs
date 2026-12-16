@@ -1,7 +1,7 @@
 /// Tauri 2 桌面端入口。
 ///
-/// 业务逻辑全部留在前端，这里只提供浏览器做不到的三件事：
-/// 系统文件对话框、由用户显式选中的路径读写、系统通知。
+/// 业务逻辑全部留在前端，这里只提供浏览器做不到的事：
+/// 系统文件对话框、由用户显式选中的路径读写、系统通知、应用内更新。
 /// 前端通过 `src/core/platform.ts` 做条件调用，浏览器版行为完全不变。
 
 #[tauri::command]
@@ -19,6 +19,7 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_notification::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(

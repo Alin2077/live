@@ -5,6 +5,7 @@ import { router } from './app/router'
 import { useTheme } from './core/theme'
 import { installShortcuts } from './core/shortcuts'
 import { isCapacitor, setupNativePlatform } from './core/platform'
+import { runAutoUpdateCheck } from './core/autoUpdate'
 import {
   ErrorBoundary, installErrorCapture, installScheduler, logger, useMotion,
 } from './system'
@@ -19,6 +20,9 @@ installErrorCapture()
 installScheduler()
 void setupNativePlatform()
 logger.info('应用已启动', 'app')
+
+// 启动稍后再检查更新，不阻塞首屏；策略由「偏好 → 自动更新」控制
+setTimeout(() => void runAutoUpdateCheck(), 8000)
 
 // 用户在系统层面切换「减少动态效果」时，若配置了跟随则即时生效
 try {
