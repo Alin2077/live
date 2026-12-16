@@ -1372,6 +1372,8 @@ export function SettingsPanel() {
                   key={s.id}
                   className={`settings-nav-item ${section === s.id ? 'active' : ''}`}
                   onClick={() => setSection(s.id)}
+                  title={s.label}
+                  aria-label={s.label}
                 >
                   <Icon size={16} strokeWidth={1.8} />
                   <span>{s.label}</span>
