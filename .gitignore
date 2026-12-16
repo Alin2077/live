@@ -1,0 +1,29 @@
+node_modules
+dist
+.DS_Store
+*.local
+
+# 构建缓存与类型检查产物
+tsconfig.tsbuildinfo
+.vite/
+
+# 本地工作区数据 / 内部日志（不进公开仓库）
+.workbuddy/
+.tmp-*/
+*.key
+*.pem
+.env
+.env.*
+
+# Tauri 构建产物与生成配置
+src-tauri/target
+src-tauri/gen
+
+# Android 生成物（android/.gitignore 中另有一份更细的规则）
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.sync-backup/
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/

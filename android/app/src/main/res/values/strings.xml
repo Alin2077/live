@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Live</string>
+    <string name="title_activity_main">Live</string>
+    <string name="package_name">com.live.planner</string>
+    <string name="custom_url_scheme">com.live.planner</string>
+</resources>
