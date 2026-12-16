@@ -20,9 +20,9 @@ export type {
 } from './types'
 
 // 开发模式下把同步模块挂到 window，供自测脚本驱动两端做端到端验证；
-// 生产构建会被条件编译摇掉。
+// 生产构建会被条件编译摇掉。二维码模块按需加载，自测脚本要等 qr 字段出现。
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  ;(window as unknown as Record<string, unknown>).__liveSync = {
+  const api = {
     db,
     useSync,
     installSyncHost,
@@ -34,4 +34,8 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     applyChanges,
     refreshAfterSync,
   }
+  ;(window as unknown as Record<string, unknown>).__liveSync = api
+  void import('./qr').then((qr) => {
+    ;(api as Record<string, unknown>).qr = qr
+  })
 }

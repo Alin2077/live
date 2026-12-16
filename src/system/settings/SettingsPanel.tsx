@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Settings2, Bell, MessageSquareWarning, Bug, ScrollText, Info, X, RotateCcw, Download,
@@ -27,7 +27,8 @@ import {
 import { lastBackupAt } from '../backup'
 import { itemsWithTag, type LinkedItem } from '../links'
 import { useTheme, type ThemeMode } from '@/core/theme'
-import { isTauri, saveTextFile } from '@/core/platform'
+import { isCapacitor, isTauri, saveTextFile } from '@/core/platform'
+import { lazyNamed } from '@/core/lazy'
 import {
   checkForUpdate, currentVersion, installUpdate, openReleasePage,
   RELEASES_URL, type UpdateAvailability,
@@ -1279,6 +1280,11 @@ function UpdateSection() {
   )
 }
 
+// 二维码面板体积不小（生成与解码库），用的时候才加载。
+// 顶层调用必须标 PURE：否则打包器会认为它有副作用，把整个设置面板拖进主包。
+const QrSendPanel = /*#__PURE__*/ lazyNamed<React.ComponentType>(() => import('../sync/qr/QrSendPanel'), 'QrSendPanel')
+const QrReceivePanel = /*#__PURE__*/ lazyNamed<React.ComponentType>(() => import('../sync/qr/QrReceivePanel'), 'QrReceivePanel')
+
 function SyncSection() {
   const sync = useSync()
   const desktop = isTauri()
@@ -1503,6 +1509,11 @@ function SyncSection() {
         同步只交换任务、日程、习惯、笔记、记账、目标、纪念日等业务数据；
         主题、货币、分类等偏好与系统设置各设备独立。删除会同步到另一端，请谨慎批量清理。
       </div>
+
+      <Suspense fallback={<div className="demo-hint" style={{ marginTop: 16 }}>二维码组件加载中…</div>}>
+        {!isCapacitor() && <QrSendPanel />}
+        <QrReceivePanel />
+      </Suspense>
     </div>
   )
 }

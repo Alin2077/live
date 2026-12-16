@@ -46,4 +46,7 @@
     <!-- 本地通知精确触发 / 震动；POST_NOTIFICATIONS 与 RECEIVE_BOOT_COMPLETED 由插件 manifest 合并 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 扫码接收二维码：Capacitor 的 WebView 会在 getUserMedia 时自动申请运行时授权 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>
