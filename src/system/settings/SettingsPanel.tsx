@@ -27,7 +27,7 @@ import {
 import { lastBackupAt } from '../backup'
 import { itemsWithTag, type LinkedItem } from '../links'
 import { useTheme, type ThemeMode } from '@/core/theme'
-import { isCapacitor, isTauri, saveTextFile } from '@/core/platform'
+import { isHandheld, isTauri, saveTextFile } from '@/core/platform'
 import { lazyNamed } from '@/core/lazy'
 import {
   checkForUpdate, currentVersion, installUpdate, openReleasePage,
@@ -1511,8 +1511,8 @@ function SyncSection() {
       </div>
 
       <Suspense fallback={<div className="demo-hint" style={{ marginTop: 16 }}>二维码组件加载中…</div>}>
-        {!isCapacitor() && <QrSendPanel />}
-        <QrReceivePanel />
+        {!isHandheld() && <QrSendPanel />}
+        {isHandheld() && <QrReceivePanel />}
       </Suspense>
     </div>
   )

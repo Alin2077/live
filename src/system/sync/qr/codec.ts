@@ -1,37 +1,47 @@
 /**
- * 二维码传输的编解码协议（v1）。
+ * 二维码传输的编解码协议（v2）。
  *
- * 二维码是「窄管道」：一帧实际只能装 1000~1500 个字符，所以数据要先压缩、
- * 再切成多帧，发送端在屏幕上轮播，接收端按序号拼回来。
+ * 二维码是「窄管道」：一帧实际只能装一千多个字符，所以数据要先压缩、再切成
+ * 多帧，发送端在屏幕上轮播，接收端按序号拼回来。
+ *
+ * v2 相比 v1 的关键改动：**每一帧都自带整包信息，不再有独立的帧头帧和结束帧**。
+ * v1 要先发一帧帧头、再发数据帧、最后发结束帧，所以哪怕只改了一条记录也要
+ * 三张码来回轮播，实际上根本没法用。v2 的帧数就等于数据片数——一天的增量
+ * 通常只有一张静态码，手机扫一下就完事。
  *
  * 三个关键取舍：
  * - 载荷用 base45 编码。base45 的字符集（RFC 9285）恰好等于二维码 alphanumeric
  *   模式的字符集，比 byte 模式省掉 UTF-8 / ISO-8859-1 的编码歧义，容量也不吃亏。
- * - 帧头定长 27 字符，不带分隔符：base45 载荷里本身就含 `:` `/` 等字符，
+ * - 帧头定长 41 字符，不带分隔符：base45 载荷里本身就含 `:` `/` 等字符，
  *   用分隔符切分容易出错，定长偏移最稳。
  * - 每帧带自己的 CRC32，帧头另带整包的 CRC32：单帧识别错了直接丢弃，
- *   拼装完再整体校验一次，避免「少一帧却以为收全了」。
+ *   拼装完再整体校验一次，避免「少一帧却以为收全了」。因为每帧都带整包信息，
+ *   接收端从任意一帧开始都能收全，也不存在「帧头还没扫到」的问题。
  */
 
-/** 魔数 + 协议版本：换协议时改成 L2，接收端遇到不认识的魔数直接忽略 */
-export const QR_MAGIC = 'L1'
-/** 帧头长度：魔数 2 + 会话 8 + 类型 1 + 序号 4 + 总数 4 + 校验 8 */
-export const FRAME_HEADER_LEN = 27
+/** 魔数 + 协议版本：换协议时改成 L3，接收端遇到不认识的魔数直接忽略 */
+export const QR_MAGIC = 'L2'
+/** 帧头长度：魔数 2 + 会话 8 + 序号 4 + 总数 4 + 压缩标志 1 + 帧校验 8 + 整包长度 6 + 整包校验 8 */
+export const FRAME_HEADER_LEN = 41
 /** 单帧载荷默认字符数。屏幕扫描留余量，太大识别率会掉 */
-export const DEFAULT_CHUNK = 1100
-
-export type FrameKind = 'H' | 'D' | 'E'
+export const DEFAULT_CHUNK = 1400
 
 export interface Frame {
   session: string
-  kind: FrameKind
   index: number
   total: number
+  /** 载荷是否经过 deflate-raw 压缩 */
+  z: 0 | 1
+  /** 本帧载荷的 CRC32 */
   crc: string
+  /** 整包（base45 字符串）总长度 */
+  bytes: number
+  /** 整包 CRC32，8 位十六进制大写 */
+  blobCrc: string
   payload: string
 }
 
-/** 帧头里的小型元信息：让接收端在拼完之前就知道来源、数据量、是否全量 */
+/** 信封里的元信息：随数据一起压缩，收全解码后才知道来源与数据量 */
 export interface QrMeta {
   /** 协议版本 */
   v: number
@@ -43,12 +53,6 @@ export interface QrMeta {
   full: boolean
   /** 发送端收集这些变更的时间点（也是推进水位线的依据） */
   wm: number
-  /** 载荷是否经过 deflate-raw 压缩 */
-  z: 0 | 1
-  /** 载荷（base45 字符串）总长度 */
-  bytes: number
-  /** 载荷整体 CRC32，8 位十六进制大写 */
-  crc: string
   /** 记录条数 */
   rows: number
   /** 墓碑条数 */
@@ -153,19 +157,23 @@ export function newSessionId(): string {
 
 /** 组一帧：定长帧头 + 载荷，全部字符都落在二维码 alphanumeric 字符集内 */
 export function encodeFrame(
-  kind: FrameKind,
   session: string,
   index: number,
   total: number,
+  z: 0 | 1,
+  bytes: number,
+  blobCrc: string,
   payload: string,
 ): string {
   return (
     QR_MAGIC +
     session +
-    kind +
     pad(index, 4) +
     pad(total, 4) +
+    String(z) +
     crc32(payload) +
+    pad(bytes, 6) +
+    blobCrc +
     payload
   )
 }
@@ -177,16 +185,20 @@ export function parseFrame(text: string): Frame | null {
   if (!raw.startsWith(QR_MAGIC)) return null
 
   const session = raw.slice(2, 10)
-  const kind = raw[10]
-  if (kind !== 'H' && kind !== 'D' && kind !== 'E') return null
   if (!/^[0-9A-Z]{8}$/.test(session)) return null
 
-  const index = parseInt(raw.slice(11, 15), 36)
-  const total = parseInt(raw.slice(15, 19), 36)
-  if (!Number.isFinite(index) || !Number.isFinite(total)) return null
-
+  const index = parseInt(raw.slice(10, 14), 36)
+  const total = parseInt(raw.slice(14, 18), 36)
+  const z = raw[18] === '1' ? 1 : raw[18] === '0' ? 0 : null
   const crc = raw.slice(19, 27)
+  const bytes = parseInt(raw.slice(27, 33), 36)
+  const blobCrc = raw.slice(33, 41)
   const payload = raw.slice(FRAME_HEADER_LEN)
+
+  if (z === null) return null
+  if (!Number.isFinite(index) || !Number.isFinite(total) || !Number.isFinite(bytes)) return null
+  if (total < 1 || index < 0 || index >= total) return null
+  if (!/^[0-9A-F]{8}$/.test(blobCrc)) return null
   if (crc32(payload) !== crc) return null
 
   // 载荷必须全在字符集内，否则说明这帧被识别错了
@@ -194,40 +206,30 @@ export function parseFrame(text: string): Frame | null {
     if (!B45_INDEX.has(payload[i])) return null
   }
 
-  return { session, kind: kind as FrameKind, index, total, crc, payload }
-}
-
-/** 帧头元信息 → 一帧（内容很短，base45 之后也就两百来个字符） */
-export function encodeMetaFrame(meta: QrMeta, session: string, total: number): string {
-  const json = JSON.stringify(meta)
-  const payload = base45Encode(new TextEncoder().encode(json))
-  return encodeFrame('H', session, 0, total, payload)
-}
-
-export function decodeMetaFrame(frame: Frame): QrMeta | null {
-  if (frame.kind !== 'H') return null
-  try {
-    const json = new TextDecoder().decode(base45Decode(frame.payload))
-    const meta = JSON.parse(json) as QrMeta
-    if (typeof meta?.v !== 'number' || typeof meta?.crc !== 'string') return null
-    return meta
-  } catch {
-    return null
-  }
+  return { session, index, total, z, crc, bytes, blobCrc, payload }
 }
 
 /**
- * 把一段 base45 载荷切成帧序列：帧头 + 若干数据帧 + 结束帧。
- * 轮播时整段循环播放，接收端从任意一帧开始都能收全。
+ * 把一段 base45 载荷切成帧序列。每帧都带整包信息，所以帧数就是数据片数：
+ * 一条记录的增量只有一帧，发送端会把它当静态码显示，不需要轮播。
  */
-export function buildFrames(blob: string, meta: QrMeta, session: string, chunk = DEFAULT_CHUNK): string[] {
+export function buildFrames(blob: string, session: string, z: 0 | 1, chunk = DEFAULT_CHUNK): string[] {
   const total = Math.max(1, Math.ceil(blob.length / chunk))
-  const frames = [encodeMetaFrame({ ...meta, bytes: blob.length, crc: crc32(blob) }, session, total)]
+  const blobCrc = crc32(blob)
+  const frames: string[] = []
   for (let i = 0; i < total; i++) {
-    frames.push(encodeFrame('D', session, i, total, blob.slice(i * chunk, (i + 1) * chunk)))
+    frames.push(
+      encodeFrame(session, i, total, z, blob.length, blobCrc, blob.slice(i * chunk, (i + 1) * chunk)),
+    )
   }
-  frames.push(encodeFrame('E', session, 0, total, ''))
   return frames
+}
+
+/** 整包信息：任意一帧的帧头里都有，拼装与校验靠它 */
+export interface BlobHead {
+  total: number
+  bytes: number
+  blobCrc: string
 }
 
 export interface AssembleResult {
@@ -237,16 +239,16 @@ export interface AssembleResult {
 }
 
 /** 按序号拼接数据帧并整体校验；缺帧时返回原因 */
-export function assemble(parts: Map<number, string>, meta: QrMeta, total: number): AssembleResult {
+export function assemble(parts: Map<number, string>, head: BlobHead): AssembleResult {
   const missing: number[] = []
   let blob = ''
-  for (let i = 0; i < total; i++) {
+  for (let i = 0; i < head.total; i++) {
     const part = parts.get(i)
     if (part === undefined) missing.push(i)
     else blob += part
   }
   if (missing.length > 0) return { ok: false, blob, reason: `还缺 ${missing.length} 帧` }
-  if (blob.length !== meta.bytes) return { ok: false, blob, reason: '长度与帧头不一致' }
-  if (crc32(blob) !== meta.crc) return { ok: false, blob, reason: '整体校验失败' }
+  if (blob.length !== head.bytes) return { ok: false, blob, reason: '长度与帧头不一致' }
+  if (crc32(blob) !== head.blobCrc) return { ok: false, blob, reason: '整体校验失败' }
   return { ok: true, blob }
 }

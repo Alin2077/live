@@ -25,6 +25,10 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+
+/* 隐藏滚动条：轨道不占位也不显示，滚轮、触控板、触摸、键盘依然能正常滚动 */
+html, * { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { width: 0; height: 0; display: none; }
 body {
   font-family: var(--font);
   background: var(--bg);
@@ -2082,4 +2086,9 @@ html.platform-native .mobile-more-backdrop { display: flex; }
 .qr-frame {
   position: absolute; inset: 12% 12%; border: 2px solid rgba(255, 255, 255, 0.75);
   border-radius: 12px; pointer-events: none;
+}
+
+/* 说明性文字里的长网址要能断行，否则窄屏会顶出背景 */
+.about-note, .demo-hint, .sync-result, .setting-error, .qr-meta {
+  overflow-wrap: anywhere;
 }

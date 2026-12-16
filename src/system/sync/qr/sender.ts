@@ -43,7 +43,7 @@ export function resetQrWatermark(): void {
 
 export interface QrSession {
   session: string
-  /** 帧头 + 数据帧 + 结束帧，轮播时整段循环 */
+  /** 数据帧序列；只有一帧时发送端当静态码显示，不需要轮播 */
   frames: string[]
   meta: QrMeta
   rows: number
@@ -56,7 +56,9 @@ export interface QrSession {
   jsonBytes: number
   /** 压缩后 base45 字符数 */
   blobChars: number
-  /** 轮播一整遍大约需要多少秒 */
+  /** 载荷是否真的走了 deflate-raw 压缩 */
+  compressed: boolean
+  /** 轮播一整遍大约需要多少秒；只有一张码时为 0 */
   secondsPerLoop: number
 }
 
@@ -79,14 +81,6 @@ export async function createQrSession(options: QrSessionOptions = {}): Promise<Q
   const rows = countRows(changes.rows)
   const tombs = changes.tombstones.length
 
-  const json = JSON.stringify({ v: SYNC_PROTOCOL, rows: changes.rows, tombstones: changes.tombstones })
-  const jsonBytes = new TextEncoder().encode(json).length
-
-  const packed = await deflateRaw(json)
-  const blob = packed
-    ? base45Encode(packed)
-    : base45Encode(new TextEncoder().encode(json))
-
   const device = useSync.getState().deviceInfo()
   const collectedAt = Date.now()
   const meta: QrMeta = {
@@ -95,20 +89,26 @@ export async function createQrSession(options: QrSessionOptions = {}): Promise<Q
     dev: device.name,
     full,
     wm: collectedAt,
-    z: packed ? 1 : 0,
-    bytes: blob.length,
-    crc: '',
     rows,
     tombs,
   }
 
+  // 元信息跟着数据一起进信封，这样每帧都不必再单独带来源，帧数就是数据片数
+  const json = JSON.stringify({ v: SYNC_PROTOCOL, meta, rows: changes.rows, tombstones: changes.tombstones })
+  const jsonBytes = new TextEncoder().encode(json).length
+
+  const packed = await deflateRaw(json)
+  const blob = packed
+    ? base45Encode(packed)
+    : base45Encode(new TextEncoder().encode(json))
+
   const session = newSessionId()
-  const frames = buildFrames(blob, meta, session, chunk)
+  const frames = buildFrames(blob, session, packed ? 1 : 0, chunk)
 
   return {
     session,
     frames,
-    meta: { ...meta, bytes: blob.length },
+    meta,
     rows,
     tombs,
     full,
@@ -116,6 +116,7 @@ export async function createQrSession(options: QrSessionOptions = {}): Promise<Q
     collectedAt,
     jsonBytes,
     blobChars: blob.length,
-    secondsPerLoop: Math.round((frames.length * intervalMs) / 100) / 10,
+    compressed: Boolean(packed),
+    secondsPerLoop: frames.length <= 1 ? 0 : Math.round((frames.length * intervalMs) / 100) / 10,
   }
 }

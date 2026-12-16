@@ -22,6 +22,17 @@ export function isNative(): boolean {
   return isTauri() || isCapacitor()
 }
 
+/**
+ * 是否手持设备。原生安卓一定是；浏览器版只能看 UA。
+ * 用来决定「只有手机才该有的功能」（比如扫码接收——电脑端没有摄像头或根本不需要）。
+ */
+export function isHandheld(): boolean {
+  if (isCapacitor()) return true
+  if (isTauri()) return false
+  if (typeof navigator === 'undefined') return false
+  return /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent)
+}
+
 export interface FileFilter {
   name: string
   extensions: string[]

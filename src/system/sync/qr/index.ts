@@ -1,10 +1,10 @@
-/** 二维码单向传输：电脑把增量变更打成二维码轮播，手机扫码接收 */
+/** 二维码单向传输：电脑把增量变更打成二维码显示在屏幕上，手机扫码接收 */
 export {
   QR_MAGIC, FRAME_HEADER_LEN, DEFAULT_CHUNK, base45Encode, base45Decode, crc32,
   deflateRaw, inflateRaw, supportsCompression, newSessionId,
-  encodeFrame, parseFrame, encodeMetaFrame, decodeMetaFrame, buildFrames, assemble,
+  encodeFrame, parseFrame, buildFrames, assemble,
 } from './codec'
-export type { Frame, FrameKind, QrMeta, AssembleResult } from './codec'
+export type { Frame, BlobHead, QrMeta, AssembleResult } from './codec'
 
 export {
   createQrSession, readQrWatermark, commitQrWatermark, resetQrWatermark,

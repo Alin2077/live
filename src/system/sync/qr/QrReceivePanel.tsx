@@ -106,10 +106,10 @@ export function QrReceivePanel() {
 
   const missingText = () => {
     if (!progress || progress.missing.length === 0) return ''
-    const head = progress.missing.slice(0, 8).join('、')
+    const head = progress.missing.slice(0, 8).map((i) => i + 1).join('、')
     return progress.missing.length > 8
-      ? `还缺 ${progress.missing.length} 帧（如第 ${head} 帧）`
-      : `还缺第 ${head} 帧`
+      ? `还缺 ${progress.missing.length} 张（如第 ${head} 张）`
+      : `还缺第 ${head} 张`
   }
 
   return (
@@ -117,7 +117,8 @@ export function QrReceivePanel() {
       <div className="settings-subhead">扫码接收（电脑 → 手机）</div>
       <p className="demo-hint">
         在电脑的「局域网同步」里点「生成增量二维码」，然后用这里对着电脑屏幕扫。
-        码会循环播放，扫到一半断了也没关系，重新对准就行。
+        日常增量只有一张码，扫一下就够；数据多时电脑会自动轮播，
+        手机对着屏幕不用动，它会自己连续扫完，中途断了重新对准就行。
       </p>
 
       {!scanning && !pending && (
@@ -142,10 +143,11 @@ export function QrReceivePanel() {
             />
           </div>
           <div className="qr-meta">
-            {progress.meta
-              ? `来自 ${progress.meta.dev} · ${progress.meta.full ? '全量' : '增量'} · ${progress.meta.rows} 条记录`
-              : '等待帧头…'}
-            {progress.total > 0 && ` · 已收 ${progress.have} / ${progress.total} 帧`}
+            {progress.total === 0
+              ? '把整个二维码放进取景框'
+              : progress.total === 1
+                ? '扫到了，正在核对…'
+                : `已收 ${progress.have} / ${progress.total} 张`}
           </div>
           {missingText() && <div className="sync-warn">{missingText()}</div>}
         </>

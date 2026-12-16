@@ -1,6 +1,6 @@
 [package]
 name = "live"
-version = "0.3.0"
+version = "0.4.0"
 description = "Live - 本地优先的生活规划应用"
 authors = ["Live"]
 license = ""
