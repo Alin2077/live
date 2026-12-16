@@ -5,7 +5,7 @@
  */
 import { create } from 'zustand'
 import {
-  db, dexieRepository,
+  db, dexieRepository, removeWithTombstone,
   type GoalRow, type KeyResultRow, type HabitLogRow, type TaskRow,
 } from '@/data/db'
 import { newEntity, uid } from '@/data/repository'
@@ -126,7 +126,7 @@ export const useGoals = create<GoalState>((set, get) => ({
   remove: async (id) => {
     // 关键结果是目标的子记录，随目标一起删除；目标本身进回收站可恢复
     const related = get().keyResults.filter((k) => k.goalId === id)
-    await Promise.all(related.map((k) => db.keyResults.delete(k.id as never)))
+    await Promise.all(related.map((k) => removeWithTombstone('keyResults', k.id)))
     await goalRepo.remove(id)
     set({
       goals: get().goals.filter((g) => g.id !== id),
@@ -155,7 +155,7 @@ export const useGoals = create<GoalState>((set, get) => ({
     set({ keyResults: get().keyResults.map((k) => (k.id === id ? { ...k, ...clean } : k)) })
   },
   removeKR: async (id) => {
-    await db.keyResults.delete(id as never)
+    await removeWithTombstone('keyResults', id)
     set({ keyResults: get().keyResults.filter((k) => k.id !== id) })
   },
   bumpKR: async (id, delta) => {

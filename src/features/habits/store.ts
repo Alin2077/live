@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { db, dexieRepository, type HabitRow, type HabitLogRow } from '@/data/db'
+import { db, dexieRepository, removeWithTombstone, type HabitRow, type HabitLogRow } from '@/data/db'
 import { newEntity, uid } from '@/data/repository'
 import { dateKey, fromDateKey } from '@/features/calendar/dateUtils'
 
@@ -108,7 +108,7 @@ export const useHabits = create<HabitState>((set, get) => ({
   remove: async (id) => {
     // 习惯本身走 Repository（进回收站）；打卡记录级联删除
     const related = get().logs.filter((l) => l.habitId === id)
-    await Promise.all(related.map((l) => db.habitLogs.delete(l.id as never)))
+    await Promise.all(related.map((l) => removeWithTombstone('habitLogs', l.id)))
     await repo.remove(id)
     set({
       habits: get().habits.filter((h) => h.id !== id),
@@ -118,7 +118,7 @@ export const useHabits = create<HabitState>((set, get) => ({
   toggle: async (habitId, date) => {
     const existing = get().logs.find((l) => l.habitId === habitId && l.date === date)
     if (existing) {
-      await db.habitLogs.delete(existing.id as never)
+      await removeWithTombstone('habitLogs', existing.id)
       set({ logs: get().logs.filter((l) => l.id !== existing.id) })
     } else {
       const row: HabitLogRow = { ...newEntity(uid()), habitId, date }

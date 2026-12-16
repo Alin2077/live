@@ -9,6 +9,7 @@ import { runAutoUpdateCheck } from './core/autoUpdate'
 import {
   ErrorBoundary, installErrorCapture, installScheduler, logger, useMotion,
 } from './system'
+import { installSyncHost } from './system/sync'
 import './styles.css'
 
 // 原生壳启用移动端布局（底部导航 + 安全区），浏览器/桌面版完全不受影响
@@ -18,6 +19,8 @@ useMotion.getState().apply()
 installShortcuts()
 installErrorCapture()
 installScheduler()
+// 桌面端常驻监听局域网同步请求；手机 / 网页端不会执行
+void installSyncHost()
 void setupNativePlatform()
 logger.info('应用已启动', 'app')
 

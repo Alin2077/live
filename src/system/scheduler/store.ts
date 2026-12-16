@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { db, notifyDataChanged, type ScheduleRow } from '@/data/db'
+import { db, notifyDataChanged, removeWithTombstone, type ScheduleRow } from '@/data/db'
 import { newEntity, uid } from '@/data/repository'
 import { notify } from '../notify'
 import { logger } from '../logger'
@@ -70,7 +70,7 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     await get().update(id, { enabled })
   },
   remove: async (id) => {
-    await db.schedules.delete(id as never)
+    await removeWithTombstone('schedules', id)
     set({ schedules: get().schedules.filter((s) => s.id !== id) })
     void syncNativeNotifications(get().schedules)
   },

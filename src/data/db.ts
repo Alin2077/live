@@ -166,6 +166,26 @@ export interface KeyResultRow extends Entity {
   habitId?: string
 }
 
+/**
+ * 同步墓碑：记录「某条记录在什么时候被删除」。
+ * 局域网同步只交换增量，没有墓碑的话另一端永远不知道你删过东西。
+ * id 固定为 `${table}:${entityId}`，同一条记录重复删除只会覆盖时间戳。
+ */
+export interface SyncTombstone {
+  id: string
+  table: string
+  entityId: string
+  deletedAt: number
+}
+
+/** 参与局域网同步的业务表；回收站与同步自身的表属于设备本地状态，不同步 */
+export const SYNC_TABLES = [
+  'tasks', 'schedules', 'tags', 'entityTags', 'events', 'habits', 'habitLogs',
+  'notes', 'ledger', 'goals', 'keyResults', 'budgets', 'milestones',
+] as const
+
+export type SyncTableName = (typeof SYNC_TABLES)[number]
+
 class LiveDB extends Dexie {
   tasks!: EntityTable<TaskRow, 'id'>
   trash!: EntityTable<TrashEntry, 'id'>
@@ -181,6 +201,7 @@ class LiveDB extends Dexie {
   keyResults!: EntityTable<KeyResultRow, 'id'>
   budgets!: EntityTable<BudgetRow, 'id'>
   milestones!: EntityTable<MilestoneRow, 'id'>
+  syncTombstones!: EntityTable<SyncTombstone, 'id'>
 
   constructor() {
     super('live-planner')
@@ -293,14 +314,100 @@ class LiveDB extends Dexie {
       budgets: 'id, month, category, [month+category], createdAt',
       milestones: 'id, date, repeatYearly, createdAt',
     })
+    // v11：局域网同步。为每张业务表补 updatedAt 索引（增量同步按它取变更），
+    // 并新增墓碑表记录删除。历史数据全部保留。
+    this.version(11).stores({
+      tasks: 'id, createdAt, updatedAt, done, dueDate',
+      trash: 'id, table, entityId, deletedAt',
+      schedules: 'id, dueAt, enabled, repeat, createdAt, updatedAt',
+      tags: 'id, name, createdAt, updatedAt',
+      entityTags: 'id, table, entityId, tagId, [table+entityId], [table+tagId], createdAt, updatedAt',
+      events: 'id, startAt, done, repeat, createdAt, updatedAt',
+      habits: 'id, archived, createdAt, updatedAt',
+      habitLogs: 'id, habitId, date, [habitId+date], createdAt, updatedAt',
+      notes: 'id, date, pinned, createdAt, updatedAt',
+      ledger: 'id, date, type, category, createdAt, updatedAt',
+      goals: 'id, status, endDate, createdAt, updatedAt',
+      keyResults: 'id, goalId, createdAt, updatedAt',
+      budgets: 'id, month, category, [month+category], createdAt, updatedAt',
+      milestones: 'id, date, repeatYearly, createdAt, updatedAt',
+      syncTombstones: 'id, table, entityId, [table+entityId], deletedAt',
+    }).upgrade(async (tx) => {
+      // 极少数历史行可能缺 updatedAt，补成 createdAt，避免增量同步漏掉它们
+      for (const name of SYNC_TABLES) {
+        const table = tx.table(name)
+        const rows = await table.toArray()
+        const missing = rows.filter((r) => typeof r.updatedAt !== 'number')
+        if (missing.length === 0) continue
+        await table.bulkPut(
+          missing.map((r) => ({ ...r, updatedAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now() })),
+        )
+      }
+    })
   }
 }
 
 export const db = new LiveDB()
 
+/**
+ * 兜底：任何绕过 Repository 的直接写入也要带 updatedAt，否则同步会漏掉这次修改。
+ * 只补缺失字段，已经显式带上的时间戳（比如同步写入的远端数据）原样保留。
+ */
+const STAMP_EXEMPT = new Set(['trash', 'syncTombstones'])
+for (const table of db.tables) {
+  if (STAMP_EXEMPT.has(table.name)) continue
+  table.hook('creating', (_primKey, obj) => {
+    const row = obj as Partial<Entity>
+    if (typeof row.createdAt !== 'number') row.createdAt = Date.now()
+    if (typeof row.updatedAt !== 'number') row.updatedAt = Date.now()
+  })
+  table.hook('updating', (modifications) => {
+    const mods = modifications as Partial<Entity>
+    if (typeof mods.updatedAt !== 'number') mods.updatedAt = Date.now()
+  })
+}
+
 /** 数据变更事件：功能模块的 store 监听它来刷新内存态 */
 export function notifyDataChanged(table?: string) {
   window.dispatchEvent(new CustomEvent('live:data-changed', { detail: { table } }))
+}
+
+/* ---------------- 同步墓碑 ---------------- */
+
+export function tombstoneId(table: string, entityId: string): string {
+  return `${table}:${entityId}`
+}
+
+/** 记录一条删除；重复调用只会把删除时间刷新为最新 */
+export async function recordTombstone(
+  table: string,
+  entityId: string,
+  deletedAt = Date.now(),
+): Promise<void> {
+  await db.syncTombstones.put({ id: tombstoneId(table, entityId), table, entityId, deletedAt })
+}
+
+/** 记录被恢复或重新写入时，清掉它的墓碑 */
+export async function clearTombstone(table: string, entityId: string): Promise<void> {
+  await db.syncTombstones.delete(tombstoneId(table, entityId) as never)
+}
+
+/**
+ * 删除一行并留下墓碑，供同步传播。
+ * 用于不进回收站的删除：级联删除的子记录、打卡取消、标签关联等。
+ */
+export async function removeWithTombstone(tableName: string, id: string): Promise<void> {
+  await db.table(tableName).delete(id as never)
+  await recordTombstone(tableName, id)
+}
+
+/** 清理过期墓碑，避免表无限增长 */
+export async function pruneTombstones(maxAgeMs = 90 * 24 * 60 * 60 * 1000): Promise<number> {
+  const cutoff = Date.now() - maxAgeMs
+  const stale = await db.syncTombstones.where('deletedAt').below(cutoff).primaryKeys()
+  if (stale.length === 0) return 0
+  await db.syncTombstones.bulkDelete(stale as never[])
+  return stale.length
 }
 
 /* ---------------- 回收站与撤销 ---------------- */
@@ -345,6 +452,7 @@ export async function restoreFromTrash(trashId: string): Promise<TrashEntry | un
   if (!entry) return undefined
   const entity = JSON.parse(entry.payload)
   await db.table(entry.table).put(entity)
+  await clearTombstone(entry.table, entry.entityId)
   await db.trash.delete(trashId as never)
   removeFromUndoStack(trashId)
   notifyDataChanged(entry.table)
@@ -392,6 +500,8 @@ export function dexieRepository<T extends Entity>(table: EntityTable<T, 'id'>): 
       if (!item) return
       await recordDeletion(table.name, item)
       await table.delete(key(id))
+      // 墓碑让另一台设备知道这条被删了，而不是下次同步又把它拉回来
+      await recordTombstone(table.name, id)
     },
   }
 }

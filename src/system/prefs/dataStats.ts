@@ -20,6 +20,8 @@ export async function dataStats(): Promise<DataStats> {
   let bytes = 0
   let rows = 0
   for (const table of db.tables) {
+    // 墓碑属于同步元数据，不算进用户数据概览
+    if (table.name === 'syncTombstones') continue
     const list = await table.toArray()
     bytes += encoder.encode(JSON.stringify(list)).length
     rows += list.length

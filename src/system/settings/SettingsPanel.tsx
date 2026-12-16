@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Settings2, Bell, MessageSquareWarning, Bug, ScrollText, Info, X, RotateCcw, Download,
   Database, Upload, Trash2, Keyboard, Undo2, AlertTriangle, Sparkles, Play, AlarmClock, Tags,
-  SlidersHorizontal, Palette, RefreshCw,
+  SlidersHorizontal, Palette, RefreshCw, Wifi, Copy,
 } from 'lucide-react'
 import { useSettings, type Settings } from './store'
 import { useNotifyStore, notify } from '../notify'
@@ -37,9 +37,10 @@ import { BrandMark } from '@/core/shell/Brand'
 import { usePresence, useMotion, effectiveStyle, MOTION_STYLES } from '../motion'
 import { useScheduleStore, REPEAT_LABEL, type RepeatRule } from '../scheduler'
 import { useTags, TAG_COLORS } from '../tags'
+import { useSync, DEFAULT_SYNC_PORT } from '../sync'
 import type { NotifyType } from '../notify/types'
 
-type Section = 'general' | 'prefs' | 'notify' | 'confirm' | 'error' | 'log' | 'motion' | 'schedule' | 'tags' | 'data' | 'trash' | 'shortcuts' | 'update' | 'about'
+type Section = 'general' | 'prefs' | 'notify' | 'confirm' | 'error' | 'log' | 'motion' | 'schedule' | 'tags' | 'data' | 'sync' | 'trash' | 'shortcuts' | 'update' | 'about'
 
 const SECTIONS: { id: Section; label: string; icon: typeof Bell }[] = [
   { id: 'general', label: '通用', icon: Settings2 },
@@ -52,6 +53,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Bell }[] = [
   { id: 'schedule', label: '提醒', icon: AlarmClock },
   { id: 'tags', label: '标签', icon: Tags },
   { id: 'data', label: '数据备份', icon: Database },
+  { id: 'sync', label: '局域网同步', icon: Wifi },
   { id: 'trash', label: '回收站', icon: Trash2 },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
   { id: 'update', label: '更新', icon: RefreshCw },
@@ -1277,6 +1279,234 @@ function UpdateSection() {
   )
 }
 
+function SyncSection() {
+  const sync = useSync()
+  const desktop = isTauri()
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState(String(DEFAULT_SYNC_PORT))
+  const [pin, setPin] = useState('')
+  const [name, setName] = useState(sync.deviceName)
+
+  useEffect(() => { void sync.refreshHost() }, [])
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      notify.success('已复制', text)
+    } catch {
+      notify.warning('复制失败', '请手动选中地址复制')
+    }
+  }
+
+  const when = (ts: number) => (ts > 0 ? new Date(ts).toLocaleString('zh-CN') : '从未同步')
+
+  const pair = async () => {
+    const ok = await sync.pairAndSync(host, Number(port) || DEFAULT_SYNC_PORT, pin)
+    if (ok) {
+      setPin('')
+      notify.success('配对成功', '已完成第一次全量同步')
+    }
+  }
+
+  const result = sync.lastResult
+
+  return (
+    <div className="settings-section">
+      <h3>局域网同步</h3>
+      <p className="demo-hint">
+        两台设备连同一个 WiFi 就能互通数据，不需要云端，也不产生外网流量。
+        桌面端当主机，手机端当客户端；同一台设备需要保持应用在前台才会同步。
+      </p>
+
+      <Row title="本机名称" desc="同步时对方看到的名字">
+        <input
+          className="setting-input"
+          value={name}
+          maxLength={24}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => sync.setDeviceName(name)}
+        />
+      </Row>
+
+      {desktop ? (
+        <>
+          <div className="settings-subhead">这台电脑（主机）</div>
+          <Row
+            title="同步服务"
+            desc={sync.hostRunning
+              ? `正在监听 ${sync.hostPort} 端口，手机端可随时连接`
+              : '开启后手机端才能连上来；关闭应用窗口服务即停止'}
+          >
+            {sync.hostRunning ? (
+              <button className="btn-ghost" onClick={() => void sync.stopHost()} disabled={sync.busy}>
+                停止
+              </button>
+            ) : (
+              <button className="primary-action" onClick={() => void sync.startHost()} disabled={sync.busy}>
+                <Wifi size={14} /> {sync.busy ? '开启中…' : '开启同步服务'}
+              </button>
+            )}
+          </Row>
+
+          {sync.hostRunning && (
+            <>
+              <Row title="配对码" desc="手机端首次连接时输入，配对后不再需要">
+                <div className="setting-inline">
+                  <strong className="sync-pin">{sync.pin}</strong>
+                  <button className="btn-ghost" onClick={() => sync.regeneratePin()}>换一个</button>
+                </div>
+              </Row>
+              <Row title="地址" desc="手机端「地址」里填下面任意一个">
+                <div className="setting-inline">
+                  {sync.hostIps.length === 0 && <span className="setting-unit">未检测到局域网地址</span>}
+                  {sync.hostIps.map((ip) => (
+                    <button
+                      key={ip}
+                      className="sync-address"
+                      onClick={() => void copy(`${ip}:${sync.hostPort}`)}
+                      title="点击复制"
+                    >
+                      {ip}:{sync.hostPort} <Copy size={12} />
+                    </button>
+                  ))}
+                </div>
+              </Row>
+
+              <div className="settings-subhead">已配对设备</div>
+              {sync.clients.length === 0 ? (
+                <p className="demo-hint">还没有设备配对。在手机端打开「设置 → 局域网同步」，填上面的地址和配对码。</p>
+              ) : (
+                <div className="sync-list">
+                  {sync.clients.map((c) => (
+                    <div className="sync-device" key={c.token}>
+                      <div className="sync-device-info">
+                        <div className="sync-device-name">{c.name}</div>
+                        <div className="sync-device-meta">
+                          配对于 {new Date(c.pairedAt).toLocaleString('zh-CN')} · 上次同步 {when(c.lastSyncAt)}
+                        </div>
+                      </div>
+                      <button className="btn-ghost danger" onClick={() => sync.revokeClient(c.token)}>
+                        移除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="about-note">
+                首次开启时 Windows 会弹出防火墙提示，请选择「允许访问」，否则手机端连不上。
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="settings-subhead">连接桌面端</div>
+          <Row title="地址" desc="桌面端「局域网同步」里显示的 IP，不含端口">
+            <input
+              className="setting-input"
+              placeholder="192.168.1.10"
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+            />
+          </Row>
+          <Row title="端口" desc={`默认 ${DEFAULT_SYNC_PORT}，与桌面端保持一致`}>
+            <input
+              className="setting-number"
+              value={port}
+              inputMode="numeric"
+              onChange={(e) => setPort(e.target.value.replace(/[^\d]/g, ''))}
+            />
+          </Row>
+          <Row title="配对码" desc="桌面端显示的 6 位数字">
+            <input
+              className="setting-input"
+              placeholder="6 位数字"
+              value={pin}
+              inputMode="numeric"
+              maxLength={6}
+              onChange={(e) => setPin(e.target.value.replace(/[^\d]/g, ''))}
+            />
+          </Row>
+          <div className="setting-inline" style={{ marginTop: 12 }}>
+            <button className="primary-action" onClick={() => void pair()} disabled={sync.busy}>
+              <Wifi size={14} /> {sync.busy ? '连接中…' : '配对并同步'}
+            </button>
+            {sync.hosts.length > 0 && (
+              <button className="btn-ghost" onClick={() => void sync.syncNow()} disabled={sync.busy}>
+                <RefreshCw size={14} /> 立即同步
+              </button>
+            )}
+          </div>
+
+          {sync.hosts.length > 0 && (
+            <>
+              <div className="settings-subhead">已配对的桌面</div>
+              <div className="sync-list">
+                {sync.hosts.map((h) => (
+                  <div className="sync-device" key={h.id}>
+                    <div className="sync-device-info">
+                      <div className="sync-device-name">{h.name}</div>
+                      <div className="sync-device-meta">
+                        {h.host}:{h.port} · 上次同步 {when(h.lastSyncAt)}
+                      </div>
+                    </div>
+                    <div className="setting-inline">
+                      <button
+                        className="btn-ghost"
+                        onClick={() => void sync.syncNow(h.id)}
+                        disabled={sync.busy}
+                      >
+                        同步
+                      </button>
+                      <button className="btn-ghost danger" onClick={() => sync.removeHost(h.id)}>
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="setting-inline" style={{ marginTop: 10 }}>
+                <button
+                  className="btn-ghost"
+                  onClick={() => { sync.requestFullResync(); void sync.syncNow() }}
+                  disabled={sync.busy}
+                >
+                  全量重新同步
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {sync.lastError && (
+        <div className="setting-error" style={{ marginTop: 12 }}>
+          <AlertTriangle size={14} /> {sync.lastError}
+        </div>
+      )}
+      {result && !sync.lastError && (
+        <div className="sync-result">
+          最近一次同步（{new Date(result.at).toLocaleString('zh-CN')}
+          {result.full ? ' · 全量' : ' · 增量'}）：
+          新增 {result.inserted} · 更新 {result.updated} · 删除 {result.deleted} · 跳过 {result.skipped}
+          <br />
+          发出 {result.sent} 条，收到 {result.received} 条
+          {Math.abs(result.skewMs) > 60_000 && (
+            <div className="sync-warn">
+              两台设备时间相差 {Math.round(Math.abs(result.skewMs) / 1000)} 秒，
+              冲突时可能判断错先后，建议先校准系统时间。
+            </div>
+          )}
+        </div>
+      )}
+      <div className="about-note" style={{ marginTop: 16 }}>
+        同步只交换任务、日程、习惯、笔记、记账、目标、纪念日等业务数据；
+        主题、货币、分类等偏好与系统设置各设备独立。删除会同步到另一端，请谨慎批量清理。
+      </div>
+    </div>
+  )
+}
+
 function AboutSection() {
   return (
     <div className="settings-section">
@@ -1319,6 +1549,7 @@ const SECTION_COMPONENTS: Record<Section, () => React.JSX.Element> = {
   schedule: ScheduleSection,
   tags: TagSection,
   data: DataSection,
+  sync: SyncSection,
   trash: TrashSection,
   shortcuts: ShortcutsSection,
   update: UpdateSection,

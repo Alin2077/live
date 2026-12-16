@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { db, notifyDataChanged, type TagRow, type EntityTagRow } from '@/data/db'
+import { db, notifyDataChanged, removeWithTombstone, type TagRow, type EntityTagRow } from '@/data/db'
 import { newEntity, uid } from '@/data/repository'
 
 export const TAG_COLORS = [
@@ -53,8 +53,8 @@ export const useTags = create<TagState>((set, get) => ({
   remove: async (id) => {
     // 级联删除所有打标关联
     const links = get().links.filter((l) => l.tagId === id)
-    await Promise.all(links.map((l) => db.entityTags.delete(l.id as never)))
-    await db.tags.delete(id as never)
+    await Promise.all(links.map((l) => removeWithTombstone('entityTags', l.id)))
+    await removeWithTombstone('tags', id)
     set({
       tags: get().tags.filter((t) => t.id !== id),
       links: get().links.filter((l) => l.tagId !== id),
@@ -74,7 +74,7 @@ export const useTags = create<TagState>((set, get) => ({
       (l) => l.table === table && l.entityId === entityId && l.tagId === tagId,
     )
     if (!link) return
-    await db.entityTags.delete(link.id as never)
+    await removeWithTombstone('entityTags', link.id)
     set({ links: get().links.filter((l) => l.id !== link.id) })
   },
   tagsOf: (table, entityId) => {

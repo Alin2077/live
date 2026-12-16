@@ -26,7 +26,7 @@ export async function scheduleTask(task: TaskRow): Promise<EventRow> {
     sourceTaskId: task.id,
   }
   await db.events.add(row)
-  await db.tasks.update(task.id, { eventId: row.id } as never)
+  await db.tasks.update(task.id, { eventId: row.id, updatedAt: Date.now() } as never)
   notifyDataChanged('events')
   notifyDataChanged('tasks')
   return row
@@ -37,7 +37,7 @@ export async function syncTaskEvent(task: TaskRow, done: boolean): Promise<void>
   if (!task.eventId) return
   const event = await db.events.get(task.eventId as never)
   if (!event || event.done === done) return
-  await db.events.update(event.id as never, { done } as never)
+  await db.events.update(event.id as never, { done, updatedAt: Date.now() } as never)
   notifyDataChanged('events')
 }
 
@@ -46,7 +46,7 @@ export async function syncEventTask(event: EventRow, done: boolean): Promise<voi
   if (!event.sourceTaskId) return
   const task = await db.tasks.get(event.sourceTaskId as never)
   if (!task || task.done === done) return
-  await db.tasks.update(task.id as never, { done } as never)
+  await db.tasks.update(task.id as never, { done, updatedAt: Date.now() } as never)
   notifyDataChanged('tasks')
 }
 

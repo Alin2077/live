@@ -24,6 +24,8 @@ export {
   usePrefs, defaultPrefs, currencySymbol, money, CURRENCY_OPTIONS, CATEGORY_COLORS,
   dataStats, formatBytes,
 } from './prefs'
+export { useSync, installSyncHost, DEFAULT_SYNC_PORT } from './sync'
+export type { SyncState, SyncResult, PairedHost, PairedClient } from './sync'
 export type { Settings } from './settings/store'
 export type { Prefs, CategoryDef, CategoryType } from './prefs'
 export type { BackupFile, RestoreMode } from './backup'

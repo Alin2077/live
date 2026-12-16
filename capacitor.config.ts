@@ -13,7 +13,8 @@ const config: CapacitorConfig = {
     // 让状态栏与内容同色，避免顶部出现一条割裂的黑边
     backgroundColor: '#FAF9F7',
     // 允许 http://127.0.0.1 开发服务器（capacitor.config 中 liveReload 时才用）
-    allowMixedContent: false,
+    // 局域网同步要直连 http://<桌面端 IP>:51880，关闭混合内容拦截
+    allowMixedContent: true,
   },
   plugins: {
     LocalNotifications: {

@@ -40,6 +40,8 @@ function readJson(key: string): Record<string, unknown> | undefined {
 export async function createBackup(includeSettings = true): Promise<BackupFile> {
   const tables: Record<string, unknown[]> = {}
   for (const table of db.tables) {
+    // 墓碑是设备本地状态，带到别的设备会误删数据
+    if (table.name === 'syncTombstones') continue
     tables[table.name] = await table.toArray()
   }
 
@@ -141,12 +143,18 @@ export async function restoreBackup(
     for (const [name, rows] of Object.entries(backup.tables)) {
       // 旧版本备份里可能有当前不存在的表，跳过而不是报错
       if (!db.tables.some((t) => t.name === name)) continue
+      // 墓碑不跨设备导入，否则会把本机数据删掉
+      if (name === 'syncTombstones') continue
       const table = db.table(name)
       if (options.mode === 'replace') await table.clear()
       if (rows.length) await table.bulkPut(rows as never)
       counts[name] = rows.length
     }
   })
+
+  // 导入是显式的用户动作：旧墓碑不再适用，并让局域网同步下次做一次全量交换
+  await db.syncTombstones.clear()
+  window.dispatchEvent(new CustomEvent('live:sync-full'))
 
   let settingsRestored = false
   if (options.restoreSettings && backup.settings) {
