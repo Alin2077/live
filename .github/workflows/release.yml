@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           git fetch --tags --force
-          prev=$(git tag --sort=-creatordate | grep -v "^${{ steps.ver.outputs.tag }}$" | head -1)
+          prev=$(git tag --sort=-creatordate | grep -v "^${{ steps.ver.outputs.tag }}$" | head -1 || true)
           if [ -n "$prev" ]; then
             body=$(git log --pretty=format:'- %s' "$prev"..HEAD | head -40)
           else
